@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>PetCam — Yasushi</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <meta name="theme-color" content="#0ea5e9" />
+  <style>
+    /* subtle glassy cards */
+    .glass { background: rgba(255,255,255,0.75); backdrop-filter: blur(10px); }
+    .mono { font-variant-ligatures: none; }
+    video { background:#0b1020; max-height: 48vh; }
+    textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-slate-100">
+  <header class="px-4 sm:px-6 py-4 sticky top-0 z-50 bg-slate-900/80 backdrop-blur border-b border-slate-800">
+    <div class="max-w-6xl mx-auto flex items-center justify-between">
+      <h1 class="text-xl sm:text-2xl font-bold tracking-tight">🐾 PetCam — <span class="text-sky-400">Yasushi</span></h1>
+      <div class="flex items-center gap-2 text-xs sm:text-sm">
+        <span id="httpsBadge" class="px-2 py-1 rounded-full bg-red-600/20 text-red-300 hidden">HTTPS が必要です</span>
+        <span id="permBadge" class="px-2 py-1 rounded-full bg-yellow-500/20 text-yellow-200 hidden">権限待ち</span>
+        <span id="stateBadge" class="px-2 py-1 rounded-full bg-slate-700">idle</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto p-4 sm:p-6 grid gap-6">
+    <!-- Mode Switch -->
+    <section class="glass rounded-2xl p-4 sm:p-6 shadow-xl border border-white/10">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg sm:text-xl font-semibold">モード選択</h2>
+          <p class="text-slate-300 text-sm mt-1">iPhone側は <strong>カメラ端末</strong>、見る側は <strong>視聴端末</strong> を選んでください。</p>
+        </div>
+        <div class="flex gap-2">
+          <button id="roleCam" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[.99]">カメラ端末</button>
+          <button id="roleViewer" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600">視聴端末</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Camera Panel -->
+    <section id="panelCam" class="glass rounded-2xl p-4 sm:p-6 shadow-xl border border-white/10 hidden">
+      <div class="grid lg:grid-cols-2 gap-6">
+        <div class="space-y-4">
+          <video id="localVideo" playsinline autoplay muted class="w-full rounded-xl shadow-lg"></video>
+          <div class="grid grid-cols-2 gap-3">
+            <button id="btnStartCam" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500">カメラ起動</button>
+            <button id="btnStopCam" class="px-4 py-2 rounded-xl bg-rose-600/80 hover:bg-rose-500" disabled>停止</button>
+            <button id="btnSwitch" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600" disabled>前/背面 切替</button>
+            <button id="btnTorch" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600" disabled>ライト <span id="torchState">OFF</span></button>
+          </div>
+          <div class="space-y-3">
+            <label class="block text-sm">ズーム <span id="zoomVal" class="text-slate-300"></span></label>
+            <input id="zoom" type="range" min="1" max="1" step="0.1" value="1" class="w-full" disabled />
+            <label class="block text-sm">マイク: <span id="micLabel">ON</span></label>
+            <input id="micToggle" type="checkbox" class="align-middle mr-2" checked />
+            <span class="text-sm text-slate-300">（視聴側へ音声送信）</span>
+          </div>
+          <div class="flex items-center gap-3">
+            <button id="btnWakeLock" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600" disabled>スリープ防止</button>
+            <span id="wakeState" class="text-sm text-slate-300">OFF</span>
+          </div>
+        </div>
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="font-semibold">配信（WebRTC, 手動ペアリング）</h3>
+            <button id="btnStartStream" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500" disabled>配信開始（Offer 作成）</button>
+          </div>
+          <div>
+            <label class="text-sm block mb-1">1) 下のオファーをコピーして視聴端末へ送る</label>
+            <textarea id="offerOut" class="w-full h-28 p-3 rounded-lg bg-slate-900/70 border border-slate-700 mono" readonly></textarea>
+            <div class="mt-2 flex gap-2">
+              <button id="copyOffer" class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600" disabled>オファーをコピー</button>
+              <span id="iceStatus" class="text-xs text-slate-300"></span>
+            </div>
+          </div>
+          <div>
+            <label class="text-sm block mb-1">2) 視聴端末で生成したアンサーを貼り付け</label>
+            <textarea id="answerIn" class="w-full h-28 p-3 rounded-lg bg-slate-900/70 border border-slate-700 mono" placeholder="視聴端末の Answer をここへ貼り付け"></textarea>
+            <div class="mt-2 flex gap-2">
+              <button id="applyAnswer" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500" disabled>アンサー適用して接続</button>
+              <button id="btnHangup" class="px-3 py-2 rounded-lg bg-rose-600/80 hover:bg-rose-500" disabled>切断</button>
+            </div>
+          </div>
+          <div class="text-sm text-slate-300 space-y-1">
+            <div>接続状態: <span id="connState">-</span></div>
+            <div>ICE: <span id="iceConn">-</span> / Gathering: <span id="iceGather">-</span></div>
+            <div>コントロールチャネル: <span id="dcState">-</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Viewer Panel -->
+    <section id="panelViewer" class="glass rounded-2xl p-4 sm:p-6 shadow-xl border border-white/10 hidden">
+      <div class="grid lg:grid-cols-2 gap-6">
+        <div class="space-y-4">
+          <video id="remoteVideo" playsinline autoplay class="w-full rounded-xl shadow-lg"></video>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="text-sm col-span-2">音量</label>
+            <input id="vol" type="range" min="0" max="1" step="0.01" value="1" class="w-full col-span-2" />
+          </div>
+          <div class="space-y-3">
+            <h3 class="font-semibold">リモート操作（カメラ端末を制御）</h3>
+            <div class="grid sm:grid-cols-2 gap-3">
+              <button id="vToggleTorch" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600" disabled>ライト 切替</button>
+              <button id="vSwitchCam" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600" disabled>前/背面 切替</button>
+              <div class="sm:col-span-2">
+                <label class="text-sm">ズーム（対応端末のみ） <span id="vZoomVal" class="text-slate-300"></span></label>
+                <input id="vZoom" type="range" min="1" max="1" step="0.1" value="1" class="w-full" disabled />
+              </div>
+              <button id="vSnapshot" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600" disabled>スナップショットを依頼</button>
+            </div>
+            <div>
+              <img id="snapshotImg" alt="snapshot" class="rounded-lg mt-2 hidden" />
+            </div>
+          </div>
+        </div>
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="font-semibold">視聴（WebRTC, 手動ペアリング）</h3>
+            <button id="btnMakeAnswer" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500">Answer 作成</button>
+          </div>
+          <div>
+            <label class="text-sm block mb-1">1) カメラ端末から受け取ったオファーを貼り付け</label>
+            <textarea id="offerIn" class="w-full h-28 p-3 rounded-lg bg-slate-900/70 border border-slate-700 mono" placeholder="カメラ端末の Offer をここへ貼り付け"></textarea>
+          </div>
+          <div>
+            <label class="text-sm block mb-1">2) 下のアンサーをコピーしてカメラ端末へ返す</label>
+            <textarea id="answerOut" class="w-full h-28 p-3 rounded-lg bg-slate-900/70 border border-slate-700 mono" readonly></textarea>
+            <div class="mt-2 flex gap-2">
+              <button id="copyAnswer" class="px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600" disabled>アンサーをコピー</button>
+              <span id="vIceStatus" class="text-xs text-slate-300"></span>
+            </div>
+          </div>
+          <div class="text-sm text-slate-300 space-y-1">
+            <div>接続状態: <span id="vConnState">-</span></div>
+            <div>ICE: <span id="vIceConn">-</span> / Gathering: <span id="vIceGather">-</span></div>
+            <div>コントロールチャネル: <span id="vDcState">-</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tips -->
+    <section class="glass rounded-2xl p-4 sm:p-6 shadow-xl border border-white/10">
+      <h3 class="font-semibold mb-2">注意 / ヒント</h3>
+      <ul class="list-disc pl-5 text-sm text-slate-200 space-y-1">
+        <li>このページは <strong>HTTPS</strong> で開いてください（iPhone のカメラ権限に必須）。</li>
+        <li>手動ペアリング（Offer/Answer のコピペ）で P2P 接続します。第三者サーバーへ映像は送信されません。</li>
+        <li>ネットワーク環境により接続できない場合があります（対称NATなど）。その際は TURN サーバを追加してください（コード内 <code>rtcConfig</code> を編集）。</li>
+        <li>ライト（トーチ）とズームは対応端末のみ。表示がグレーアウトしている場合は未対応です。</li>
+        <li>視聴端末で「スナップショットを依頼」→ カメラ端末が静止画を返し、こちらに表示します。</li>
+      </ul>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    // UI elements
+    const httpsBadge = $("httpsBadge");
+    const permBadge = $("permBadge");
+    const stateBadge = $("stateBadge");
+
+    const roleCamBtn = $("roleCam");
+    const roleViewerBtn = $("roleViewer");
+    const panelCam = $("panelCam");
+    const panelViewer = $("panelViewer");
+
+    // Camera panel controls
+    const localVideo = $("localVideo");
+    const btnStartCam = $("btnStartCam");
+    const btnStopCam = $("btnStopCam");
+    const btnSwitch = $("btnSwitch");
+    const btnTorch = $("btnTorch");
+    const torchState = $("torchState");
+    const zoom = $("zoom");
+    const zoomVal = $("zoomVal");
+    const micToggle = $("micToggle");
+    const btnWakeLock = $("btnWakeLock");
+    const wakeState = $("wakeState");
+
+    const btnStartStream = $("btnStartStream");
+    const offerOut = $("offerOut");
+    const copyOffer = $("copyOffer");
+    const iceStatus = $("iceStatus");
+    const answerIn = $("answerIn");
+    const applyAnswer = $("applyAnswer");
+    const btnHangup = $("btnHangup");
+
+    const connState = $("connState");
+    const iceConn = $("iceConn");
+    const iceGather = $("iceGather");
+    const dcState = $("dcState");
+    const micLabel = $("micLabel");
+
+    // Viewer panel controls
+    const remoteVideo = $("remoteVideo");
+    const vol = $("vol");
+    const vToggleTorch = $("vToggleTorch");
+    const vSwitchCam = $("vSwitchCam");
+    const vZoom = $("vZoom");
+    const vZoomVal = $("vZoomVal");
+    const vSnapshot = $("vSnapshot");
+    const snapshotImg = $("snapshotImg");
+
+    const btnMakeAnswer = $("btnMakeAnswer");
+    const offerIn = $("offerIn");
+    const answerOut = $("answerOut");
+    const copyAnswer = $("copyAnswer");
+    const vIceStatus = $("vIceStatus");
+
+    const vConnState = $("vConnState");
+    const vIceConn = $("vIceConn");
+    const vIceGather = $("vIceGather");
+    const vDcState = $("vDcState");
+
+    // State
+    let currentRole = null; // 'cam' | 'viewer'
+    let stream = null;
+    let videoTrack = null, audioTrack = null;
+    let pc = null; // shared per role instance
+    let ctrlChannel = null; // DataChannel
+    let wakeLock = null;
+    let facing = 'environment';
+    let torchOn = false;
+    let videoSender = null, audioSender = null;
+
+    const rtcConfig = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        // ここに TURN を追加可能:
+        // { urls: 'turn:YOUR_TURN_SERVER', username: 'user', credential: 'pass' }
+      ]
+    };
+
+    function setRole(role) {
+      currentRole = role;
+      panelCam.classList.toggle('hidden', role !== 'cam');
+      panelViewer.classList.toggle('hidden', role !== 'viewer');
+      roleCamBtn.classList.toggle('bg-sky-600', role === 'cam');
+      roleCamBtn.classList.toggle('bg-slate-700', role !== 'cam');
+      roleViewerBtn.classList.toggle('bg-sky-600', role === 'viewer');
+      roleViewerBtn.classList.toggle('bg-slate-700', role !== 'viewer');
+      stateBadge.textContent = role === 'cam' ? 'camera' : 'viewer';
+    }
+
+    // HTTPS badge
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
+      httpsBadge.classList.remove('hidden');
+    }
+
+    roleCamBtn.onclick = () => setRole('cam');
+    roleViewerBtn.onclick = () => setRole('viewer');
+
+    // Camera handling
+    async function startCamera() {
+      try {
+        permBadge.classList.remove('hidden');
+        const constraints = {
+          audio: true,
+          video: {
+            facingMode: { ideal: facing },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 30 }
+          }
+        };
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        localVideo.srcObject = stream;
+        videoTrack = stream.getVideoTracks()[0];
+        audioTrack = stream.getAudioTracks()[0];
+        micLabel.textContent = 'ON';
+        micToggle.checked = true;
+
+        updateCameraControls();
+
+        btnStartCam.disabled = true;
+        btnStopCam.disabled = false;
+        btnSwitch.disabled = false;
+        btnStartStream.disabled = false;
+        btnWakeLock.disabled = !('wakeLock' in navigator);
+        permBadge.classList.add('hidden');
+      } catch (e) {
+        alert('カメラ/マイクへのアクセスに失敗しました: ' + e.message);
+        console.error(e);
+        permBadge.classList.add('hidden');
+      }
+    }
+
+    function stopCamera() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null; videoTrack = null; audioTrack = null;
+      }
+      localVideo.srcObject = null;
+      btnStartCam.disabled = false;
+      btnStopCam.disabled = true;
+      btnSwitch.disabled = true;
+      btnStartStream.disabled = true;
+      btnTorch.disabled = true;
+      zoom.disabled = true;
+    }
+
+    function updateCameraControls() {
+      // Torch capability
+      try {
+        const caps = videoTrack.getCapabilities?.() || {};
+        if (caps.torch) {
+          btnTorch.disabled = false;
+        } else {
+          btnTorch.disabled = true;
+        }
+        // Zoom capability
+        if (caps.zoom) {
+          const { min = 1, max = 1, step = 0.1 } = caps.zoom;
+          zoom.min = min; zoom.max = max; zoom.step = step; zoom.disabled = false;
+          zoomVal.textContent = `x${Number(zoom.value).toFixed(1)}`;
+        } else {
+          zoom.disabled = true; zoomVal.textContent = '';
+        }
+      } catch (e) { console.warn('Capability check failed', e); }
+    }
+
+    async function toggleTorch() {
+      if (!videoTrack) return;
+      torchOn = !torchOn;
+      try {
+        await videoTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+        torchState.textContent = torchOn ? 'ON' : 'OFF';
+      } catch (e) {
+        torchOn = !torchOn;
+        alert('この端末はライト制御に対応していない可能性があります。');
+      }
+    }
+
+    async function setZoom(val) {
+      if (!videoTrack) return;
+      try {
+        await videoTrack.applyConstraints({ advanced: [{ zoom: Number(val) }] });
+        zoomVal.textContent = `x${Number(val).toFixed(1)}`;
+      } catch (e) {
+        console.warn('Zoom failed', e);
+      }
+    }
+
+    async function switchCamera() {
+      facing = (facing === 'environment') ? 'user' : 'environment';
+      const wasTorch = torchOn; // reset after switch
+      torchOn = false; torchState.textContent = 'OFF';
+      const newStream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+      });
+      const newV = newStream.getVideoTracks()[0];
+      const newA = newStream.getAudioTracks()[0];
+      if (videoSender) videoSender.replaceTrack(newV);
+      if (audioSender) audioSender.replaceTrack(newA);
+
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      stream = newStream;
+      videoTrack = newV; audioTrack = newA;
+      localVideo.srcObject = stream;
+      updateCameraControls();
+      if (wasTorch) {
+        try { await videoTrack.applyConstraints({ advanced: [{ torch: true }] }); torchOn = true; torchState.textContent = 'ON'; } catch {}
+      }
+    }
+
+    // Wake Lock
+    async function toggleWakeLock() {
+      if (!('wakeLock' in navigator)) return;
+      try {
+        if (!wakeLock) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => { wakeState.textContent = 'OFF'; wakeLock = null; });
+          wakeState.textContent = 'ON';
+        } else {
+          await wakeLock.release();
+          wakeLock = null; wakeState.textContent = 'OFF';
+        }
+      } catch(e) { console.warn(e); }
+    }
+
+    // WebRTC utils
+    function newPC(side) {
+      const npc = new RTCPeerConnection(rtcConfig);
+      const update = () => {
+        const c = npc.connectionState; const i = npc.iceConnectionState; const g = npc.iceGatheringState;
+        if (side==='cam') { connState.textContent=c; iceConn.textContent=i; iceGather.textContent=g; }
+        else { vConnState.textContent=c; vIceConn.textContent=i; vIceGather.textContent=g; }
+      };
+      npc.onconnectionstatechange = update;
+      npc.oniceconnectionstatechange = update;
+      npc.onicegatheringstatechange = update;
+      return npc;
+    }
+
+    function toBlobText(desc) {
+      return btoa(unescape(encodeURIComponent(JSON.stringify(desc))));
+    }
+    function fromBlobText(s) {
+      return JSON.parse(decodeURIComponent(escape(atob(s.trim()))));
+    }
+    function copy(text) {
+      navigator.clipboard?.writeText(text).catch(()=>{});
+    }
+
+    async function waitIceComplete(peer, labelEl) {
+      return new Promise(resolve => {
+        if (peer.iceGatheringState === 'complete') return resolve();
+        labelEl.textContent = 'ICE 収集中…';
+        const onchg = () => {
+          if (peer.iceGatheringState === 'complete') {
+            peer.removeEventListener('icegatheringstatechange', onchg);
+            labelEl.textContent = 'ICE 完了';
+            resolve();
+          }
+        };
+        peer.addEventListener('icegatheringstatechange', onchg);
+      });
+    }
+
+    // Camera streaming flow
+    async function startStreaming() {
+      if (!stream) return alert('先にカメラを起動してください');
+      pc = newPC('cam');
+      // Data channel for control
+      ctrlChannel = pc.createDataChannel('ctrl');
+      ctrlChannel.onopen = () => { dcState.textContent = 'open'; };
+      ctrlChannel.onclose = () => { dcState.textContent = 'closed'; };
+      ctrlChannel.onmessage = async (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'torch') toggleTorch();
+          if (msg.type === 'switch') switchCamera();
+          if (msg.type === 'zoom') setZoom(msg.value);
+          if (msg.type === 'snapshot') {
+            const url = await takeSnapshotDataUrl();
+            ctrlChannel?.send(JSON.stringify({ type:'image', dataUrl: url }));
+          }
+        } catch { console.warn('invalid ctrl message'); }
+      };
+      // Tracks
+      videoSender = pc.addTrack(videoTrack, stream);
+      audioSender = pc.addTrack(audioTrack, stream);
+
+      const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
+      await pc.setLocalDescription(offer);
+      await waitIceComplete(pc, iceStatus);
+      offerOut.value = toBlobText(pc.localDescription);
+      copyOffer.disabled = false;
+      applyAnswer.disabled = false;
+      btnHangup.disabled = false;
+    }
+
+    async function applyViewerAnswer() {
+      try {
+        const sdp = fromBlobText(answerIn.value);
+        await pc.setRemoteDescription(sdp);
+      } catch (e) { alert('アンサーの形式が正しくありません'); }
+    }
+
+    function hangup() {
+      try { ctrlChannel?.close(); } catch {}
+      if (pc) { pc.getSenders().forEach(s => s.track && s.track.stop()); pc.close(); }
+      pc = null; videoSender = null; audioSender = null; ctrlChannel = null;
+      dcState.textContent = '-'; connState.textContent='-'; iceConn.textContent='-'; iceGather.textContent='-';
+    }
+
+    async function takeSnapshotDataUrl() {
+      return new Promise((resolve) => {
+        const canvas = document.createElement('canvas');
+        const vw = localVideo.videoWidth || 1280; const vh = localVideo.videoHeight || 720;
+        canvas.width = vw; canvas.height = vh;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(localVideo, 0, 0, vw, vh);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      });
+    }
+
+    // Viewer flow
+    async function makeAnswer() {
+      try {
+        const remoteOffer = fromBlobText(offerIn.value);
+        pc = newPC('viewer');
+        pc.ontrack = (ev) => { remoteVideo.srcObject = ev.streams[0]; };
+        pc.ondatachannel = (ev) => {
+          if (ev.channel.label === 'ctrl') {
+            ctrlChannel = ev.channel;
+            ctrlChannel.onopen = () => { vDcState.textContent = 'open'; enableViewerControls(true); };
+            ctrlChannel.onclose = () => { vDcState.textContent = 'closed'; enableViewerControls(false); };
+            ctrlChannel.onmessage = (ev2) => {
+              try {
+                const msg = JSON.parse(ev2.data);
+                if (msg.type === 'image') {
+                  snapshotImg.src = msg.dataUrl; snapshotImg.classList.remove('hidden');
+                }
+              } catch {}
+            };
+          }
+        };
+        await pc.setRemoteDescription(remoteOffer);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await waitIceComplete(pc, vIceStatus);
+        answerOut.value = toBlobText(pc.localDescription);
+        copyAnswer.disabled = false;
+      } catch (e) { alert('Offer の読み込みに失敗: ' + e.message); }
+    }
+
+    function enableViewerControls(on) {
+      vToggleTorch.disabled = !on;
+      vSwitchCam.disabled = !on;
+      vZoom.disabled = !on;
+      vSnapshot.disabled = !on;
+    }
+
+    // Events wiring
+    btnStartCam.onclick = startCamera;
+    btnStopCam.onclick = stopCamera;
+    btnSwitch.onclick = switchCamera;
+    btnTorch.onclick = toggleTorch;
+    zoom.oninput = (e) => setZoom(e.target.value);
+    micToggle.onchange = () => {
+      if (!audioTrack) return;
+      audioTrack.enabled = micToggle.checked; micLabel.textContent = audioTrack.enabled ? 'ON' : 'OFF';
+    };
+    btnWakeLock.onclick = toggleWakeLock;
+
+    btnStartStream.onclick = startStreaming;
+    copyOffer.onclick = () => copy(offerOut.value);
+    applyAnswer.onclick = applyViewerAnswer;
+    btnHangup.onclick = hangup;
+
+    btnMakeAnswer.onclick = makeAnswer;
+    copyAnswer.onclick = () => copy(answerOut.value);
+
+    // Viewer control buttons
+    vToggleTorch.onclick = () => ctrlChannel?.send(JSON.stringify({ type:'torch' }));
+    vSwitchCam.onclick = () => ctrlChannel?.send(JSON.stringify({ type:'switch' }));
+    vZoom.oninput = (e) => { vZoomVal.textContent = `x${Number(e.target.value).toFixed(1)}`; ctrlChannel?.send(JSON.stringify({ type:'zoom', value: Number(e.target.value) })); };
+    vSnapshot.onclick = () => ctrlChannel?.send(JSON.stringify({ type:'snapshot' }));
+
+    vol.oninput = (e) => { remoteVideo.volume = Number(e.target.value); };
+
+    // Initialize defaults
+    setRole('cam');
+  </script>
+</body>
+</html>
